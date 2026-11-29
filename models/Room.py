@@ -27,7 +27,7 @@ class Room(Base):
         CheckConstraint(
             '"RoomCapacity" > 0',
             name="check_room_capacity_positive"
-        )
+        ),
     )
 
     # Define relationship to RoomBooking (1:N)

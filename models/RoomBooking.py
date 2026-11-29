@@ -59,7 +59,7 @@ class RoomBooking(Base):
         CheckConstraint(
             '"EndTime" > "StartTime"',
             name="check_booking_time"
-        )
+        ),
     )
 
     # Define relationships to AdministrativeStaff (N:1)
