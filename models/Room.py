@@ -25,9 +25,9 @@ class Room(Base):
     # Every room must have a capacity greater than 0
     __table_args__ = (
         CheckConstraint(
-            "RoomCapacity > 0",
+            '"RoomCapacity" > 0',
             name="check_room_capacity_positive"
-        ),
+        )
     )
 
     # Define relationship to RoomBooking (1:N)

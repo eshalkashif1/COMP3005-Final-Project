@@ -57,9 +57,9 @@ class RoomBooking(Base):
     __table_args__ = (
         # Ensure that the end time is after the start time
         CheckConstraint(
-            "EndTime > StartTime",
+            '"EndTime" > "StartTime"',
             name="check_booking_time"
-        ),
+        )
     )
 
     # Define relationships to AdministrativeStaff (N:1)
