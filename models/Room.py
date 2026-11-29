@@ -1,9 +1,13 @@
 
+from typing import TYPE_CHECKING
+
 from sqlalchemy import Integer, String, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from Base import Base
-from RoomBooking import RoomBooking
+from .Base import Base
+
+if TYPE_CHECKING:
+    from .RoomBooking import RoomBooking
 
 class Room(Base):
     # Specify table name

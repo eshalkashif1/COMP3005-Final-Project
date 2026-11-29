@@ -1,5 +1,6 @@
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     Integer,
@@ -10,9 +11,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from Base import Base
-from AdministrativeStaff import AdministrativeStaff
-from Room import Room
+from .Base import Base
+
+if TYPE_CHECKING:
+    from .AdministrativeStaff import AdministrativeStaff
+    from .Room import Room
 
 
 class RoomBooking(Base):
