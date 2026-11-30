@@ -15,6 +15,7 @@ from .Base import Base
 
 if TYPE_CHECKING:
     from .AdministrativeStaff import AdministrativeStaff
+    from .PrivateSession import PrivateSession
     from .Room import Room
 
 
@@ -75,4 +76,9 @@ class RoomBooking(Base):
     room: Mapped["Room"] = relationship(
         "Room",
         back_populates="room_bookings"
+    )
+
+    # A room booking can be used by zero or one private session
+    private_session: Mapped["PrivateSession | None"] = relationship(
+        "PrivateSession", back_populates="room_booking"
     )
