@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from .AdministrativeStaff import AdministrativeStaff
     from .PrivateSession import PrivateSession
     from .Room import Room
-
+    from .GroupClass import GroupClass
 
 class RoomBooking(Base):
     # Specify table name
@@ -81,4 +81,11 @@ class RoomBooking(Base):
     # A room booking can be used by zero or one private session
     private_session: Mapped["PrivateSession | None"] = relationship(
         "PrivateSession", back_populates="room_booking"
+    )
+
+    # A room booking can be used by zero or one group class
+    group_class: Mapped["GroupClass | None"] = relationship(
+        "GroupClass",
+        back_populates="booking",
+        uselist=False
     )
