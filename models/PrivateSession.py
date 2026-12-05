@@ -59,3 +59,7 @@ class PrivateSession(Base):
     room_booking: Mapped["RoomBooking"] = relationship(
         "RoomBooking", back_populates="private_session"
     )
+
+    def cancel(self) -> None:
+        self.status = "cancelled"
+        self.room_booking.status = "cancelled"

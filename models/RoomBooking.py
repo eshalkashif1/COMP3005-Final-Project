@@ -98,6 +98,6 @@ class RoomBooking(Base):
     # Define relationships to GroupClass (1:1)
     group_class: Mapped["GroupClass | None"] = relationship(
         "GroupClass",
-        back_populates="booking",
+        back_populates="room_booking",
         uselist=False
     )

@@ -67,14 +67,18 @@ class GroupClass(Base):
         back_populates="group_classes"
     )
 
-    booking: Mapped["RoomBooking"] = relationship(
+    room_booking: Mapped["RoomBooking"] = relationship(
         "RoomBooking",
         back_populates="group_class"
     )
 
     # A group class can have zero or many members through the ClassRegistration association table
     members: Mapped[list["Member"]] = relationship(
-    "Member",
-    secondary=class_registration,
-    back_populates="group_classes",
-)
+        "Member",
+        secondary=class_registration,
+        back_populates="group_classes",
+    )
+
+    def cancel(self) -> None:
+        self.status = "cancelled"
+        self.room_booking.status = "cancelled"
