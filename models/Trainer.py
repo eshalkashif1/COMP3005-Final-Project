@@ -46,8 +46,3 @@ class Trainer(Base):
     availability_periods: Mapped[list["TrainerAvailability"]] = relationship(
         "TrainerAvailability", back_populates="trainer"
     )
-
-    # A trainer can have zero or many group classes
-    group_classes: Mapped[list["GroupClass"]] = relationship(
-        "GroupClass", back_populates="trainer"
-    )

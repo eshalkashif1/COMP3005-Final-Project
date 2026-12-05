@@ -4,11 +4,12 @@ from sqlalchemy import Integer, String, ForeignKey, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .Base import Base
+from .ClassRegistration import class_registration
 
 if TYPE_CHECKING:
     from .Trainer import Trainer
     from .RoomBooking import RoomBooking
-    from .ClassRegistration import ClassRegistration
+    from .Member import Member
 
 class GroupClass(Base):
     # Specify table name
@@ -65,7 +66,9 @@ class GroupClass(Base):
         back_populates="group_class"
     )
 
-    registrations: Mapped[list["ClassRegistration"]] = relationship(
-        "ClassRegistration", 
-        back_populates="group_class"
-    )
+    # A group class can have zero or many members through the ClassRegistration association table
+    members: Mapped[list["Member"]] = relationship(
+    "Member",
+    secondary=class_registration,
+    back_populates="group_classes",
+)

@@ -78,12 +78,12 @@ class RoomBooking(Base):
         back_populates="room_bookings"
     )
 
-    # A room booking can be used by zero or one private session
+    # Define relationships to PrivateSession (1:1)
     private_session: Mapped["PrivateSession | None"] = relationship(
         "PrivateSession", back_populates="room_booking"
     )
 
-    # A room booking can be used by zero or one group class
+    # Define relationships to GroupClass (1:1)
     group_class: Mapped["GroupClass | None"] = relationship(
         "GroupClass",
         back_populates="booking",

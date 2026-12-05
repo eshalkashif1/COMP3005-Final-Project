@@ -5,13 +5,13 @@ from sqlalchemy import Date, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .Base import Base
+from .ClassRegistration import class_registration
 
 if TYPE_CHECKING:
     from .FitnessGoal import FitnessGoal
-    from .GroupClass import GroupClass
     from .HealthMetric import HealthMetric
     from .PrivateSession import PrivateSession
-
+    from .GroupClass import GroupClass
 
 class Member(Base):
     # Specify table name
@@ -51,6 +51,9 @@ class Member(Base):
         "PrivateSession", back_populates="member"
     )
 
+    # A member can register for zero or many group classes through the ClassRegistration association table
     group_classes: Mapped[list["GroupClass"]] = relationship(
-        "GroupClass", secondary="ClassRegistration", back_populates="members"
-    )
+    "GroupClass",
+    secondary=class_registration,
+    back_populates="members",
+)
