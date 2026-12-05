@@ -5,6 +5,22 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+# Import model modules so their tables are registered with Base.
+from models import (
+    AdministrativeStaff,
+    ClassRegistration,
+    FitnessGoal,
+    GroupClass,
+    HealthMetric,
+    Member,
+    PrivateSession,
+    Room,
+    RoomBooking,
+    Trainer,
+    TrainerAvailability,
+)
+from models.Base import Base
+
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 database_url = os.getenv("DATABASE_URL")
@@ -16,22 +32,6 @@ SessionLocal = sessionmaker(bind=engine)
 
 
 def init_db() -> None:
-    # Import model modules so their tables are registered with Base.
-    from models import (
-        AdministrativeStaff,
-        ClassRegistration,
-        FitnessGoal,
-        GroupClass,
-        HealthMetric,
-        Member,
-        PrivateSession,
-        Room,
-        RoomBooking,
-        Trainer,
-        TrainerAvailability,
-    )
-    from models.Base import Base
-
     # Create missing tables and preserve existing tables and data.
     Base.metadata.create_all(engine)
 
