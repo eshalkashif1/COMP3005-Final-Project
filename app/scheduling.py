@@ -1,0 +1,325 @@
+from contextlib import contextmanager
+
+from sqlalchemy import func, select, text
+
+from app.db import SessionLocal
+from models.AdministrativeStaff import AdministrativeStaff
+from models.ClassRegistration import class_registration
+from models.GroupClass import GroupClass
+from models.Member import Member
+from models.PrivateSession import PrivateSession
+from models.Room import Room
+from models.RoomBooking import RoomBooking
+from models.Trainer import Trainer
+from models.TrainerAvailability import TrainerAvailability
+
+# Every scheduling operation uses this key so conflicting requests run in order.
+SCHEDULING_LOCK_KEY = 3005
+SCHEDULED = "scheduled"
+CANCELLED = "cancelled"
+
+
+class SchedulingError(ValueError):
+    """The requested change would violate a scheduling rule."""
+
+
+@contextmanager
+def scheduling_transaction():
+    """Commit the scheduling change on success or roll it back on error."""
+    with SessionLocal.begin() as session:
+        # Take the lock before reading any schedule rows. 
+        # PostgreSQL releases it automatically when transaction completes.
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {"key": SCHEDULING_LOCK_KEY},
+        )
+        # Callers check the schedule and save changes while the lock is held.
+        yield session
+
+
+def _get_required(session, model, row_id):
+    """ Get a row by primary key or raise a SchedulingError if it does not exist. """
+    row = session.get(model, row_id)
+    if row is None:
+        raise SchedulingError(f"{model.__name__} {row_id} was not found.")
+    return row
+
+
+def _validate_interval(start, end):
+    """ Raise a SchedulingError if the interval is invalid. """
+    # The database columns store timestamps without a time zone.
+    if start.utcoffset() is not None or end.utcoffset() is not None:
+        raise SchedulingError("Use timestamp values for these models.")
+    if start >= end:
+        raise SchedulingError("End time must be after start time.")
+
+
+def _scheduled_bookings(activity):
+    """ Return a query for the booking IDs of scheduled activities of the given type. """
+    # A booking blocks time when both the activity and its room booking
+    # are scheduled. Use the same filter for sessions and classes.
+    return (
+        select(RoomBooking.booking_id)
+        .select_from(activity)
+        .join(RoomBooking, RoomBooking.booking_id == activity.booking_id)
+        .where(
+            activity.status == SCHEDULED,
+            RoomBooking.status == SCHEDULED,
+        )
+    )
+
+def _has_overlap(session, query, start, end, *, ignore_booking_id=None):
+    """ Return True if the query has any rows that overlap the given interval. """
+    # Allow one booking to start as soon as another ends.
+    query = query.where(
+        RoomBooking.start_time < end,
+        RoomBooking.end_time > start,
+    )
+    # Ignore the old slot when validating a move for an existing booking.
+    if ignore_booking_id is not None:
+        query = query.where(RoomBooking.booking_id != ignore_booking_id)
+    return session.scalar(query.limit(1)) is not None
+
+
+def _check_trainer(session, trainer_id, start, end, ignore_booking_id):
+    """ Raise a SchedulingError if the trainer is unavailable or has an overlapping activity. """
+    # Check trainer availability for the whole interval
+    available = session.scalar(
+        select(TrainerAvailability.trainer_availability_id)
+        .where(
+            TrainerAvailability.trainer_id == trainer_id,
+            TrainerAvailability.start_time <= start,
+            TrainerAvailability.end_time >= end,
+        )
+        .limit(1)
+    )
+    if available is None:
+        raise SchedulingError("The trainer is unavailable for the full interval.")
+
+    # Check that the trainer is not already booked for the whole interval
+    for activity in (PrivateSession, GroupClass):
+        query = _scheduled_bookings(activity).where(
+            activity.trainer_id == trainer_id
+        )
+        if _has_overlap(
+            session, query, start, end, ignore_booking_id=ignore_booking_id
+        ):
+            raise SchedulingError("The trainer already has an overlapping activity.")
+
+
+def _check_member(session, member_id, start, end, ignore_booking_id=None):
+    """ Raise a SchedulingError if the member has an overlapping activity. """
+
+    private_sessions = _scheduled_bookings(PrivateSession).where(
+        PrivateSession.member_id == member_id
+    )
+
+    # The registration table identifies the classes this member attends.
+    classes = (
+        _scheduled_bookings(GroupClass)
+        .join(
+            class_registration,
+            class_registration.c.ClassID == GroupClass.class_id,
+        )
+        .where(class_registration.c.MemberID == member_id)
+    )
+
+    # Check both types of activity for overlaps with the given interval.
+    for query in (private_sessions, classes):
+        if _has_overlap(
+            session, query, start, end, ignore_booking_id=ignore_booking_id
+        ):
+            raise SchedulingError(
+                f"Member {member_id} already has an overlapping activity."
+            )
+
+
+def _check_room(session, room_id, start, end, ignore_booking_id):
+    """ Raise a SchedulingError if the room has an overlapping booking. """
+    # Include standalone room reservations as well as bookings tied to activities.
+    query = select(RoomBooking.booking_id).where(
+        RoomBooking.room_id == room_id,
+        RoomBooking.status == SCHEDULED,
+    )
+    if _has_overlap(
+        session, query, start, end, ignore_booking_id=ignore_booking_id
+    ):
+        raise SchedulingError("The room already has an overlapping booking.")
+
+
+def _require_scheduled(activity, booking):
+    """ Raise a SchedulingError if the activity or its booking is not scheduled. """
+    if activity.status != SCHEDULED or booking.status != SCHEDULED:
+        raise SchedulingError("The activity and its booking must be scheduled.")
+
+
+def _new_booking(session, *, staff_id, booking_type):
+    """ Create a new RoomBooking row with the given staff and type. """
+    _get_required(session, AdministrativeStaff, staff_id)
+    return RoomBooking(
+        staff_id=staff_id,
+        booking_type=booking_type,
+        status=SCHEDULED,
+    )
+
+def _set_slot(booking, room_id, start, end):
+    """ Set the room and time interval for a RoomBooking row. """
+    booking.room_id = room_id
+    booking.start_time = start
+    booking.end_time = end
+
+
+def save_private_session(
+    *,
+    member_id,
+    trainer_id,
+    room_id,
+    start,
+    end,
+    staff_id=None,
+    session_id=None,
+):
+    """ Create or update a private session and its room booking. """
+    _validate_interval(start, end)
+
+    with scheduling_transaction() as session:
+        # Check that the member, trainer, and room exist 
+        _get_required(session, Member, member_id)
+        _get_required(session, Trainer, trainer_id)
+        _get_required(session, Room, room_id)
+
+        # An existing session keeps its booking ID when rescheduled.
+        if session_id is None:
+            private_session = None
+            booking = None
+        else:
+            # Load and validate the existing session and its booking
+            private_session = _get_required(session, PrivateSession, session_id)
+            if private_session.member_id != member_id:
+                raise SchedulingError("This session belongs to another member.")
+            booking = private_session.room_booking
+            _require_scheduled(private_session, booking)
+
+        # Ignore the old booking when checking for overlaps with the new interval (for reschedule).
+        ignore_id = booking.booking_id if booking is not None else None
+
+        # Check that the trainer, member, and room are available for the new interval
+        _check_trainer(session, trainer_id, start, end, ignore_id)
+        _check_member(session, member_id, start, end, ignore_id)
+        _check_room(session, room_id, start, end, ignore_id)
+
+        if private_session is None:
+            booking = _new_booking(
+                session, staff_id=staff_id, booking_type="private_session"
+            )
+            private_session = PrivateSession(
+                member_id=member_id,
+                status=SCHEDULED,
+                room_booking=booking,
+            )
+            session.add(private_session)
+
+        private_session.trainer_id = trainer_id
+        _set_slot(booking, room_id, start, end)
+        session.flush()
+        return private_session.session_id
+
+
+def save_group_class(
+    *,
+    trainer_id,
+    room_id,
+    start,
+    end,
+    class_name,
+    class_capacity,
+    staff_id=None,
+    class_id=None,
+):
+    """ Create or update a group class and its room booking. """
+    _validate_interval(start, end)
+
+    with scheduling_transaction() as session:
+        # Check that the trainer and room exist
+        _get_required(session, Trainer, trainer_id)
+        room = _get_required(session, Room, room_id)
+        if not 1 <= class_capacity <= room.room_capacity:
+            raise SchedulingError("Class capacity must fit the selected room.")
+
+        # An existing class keeps its booking ID when rescheduled.
+        if class_id is None:
+            group_class = None
+            booking = None
+        else:
+            # Load and validate the existing class and its booking
+            group_class = _get_required(session, GroupClass, class_id)
+            booking = group_class.room_booking
+            _require_scheduled(group_class, booking)
+            if class_capacity < len(group_class.members):
+                raise SchedulingError("The class already has more registrations.")
+
+        # Ignore the old booking when checking for overlaps with the new interval (for reschedule).
+        ignore_id = booking.booking_id if booking is not None else None
+
+        # Check that the trainer and room are available for the new interval
+        _check_trainer(session, trainer_id, start, end, ignore_id)
+        _check_room(session, room_id, start, end, ignore_id)
+
+        if group_class is None:
+            booking = _new_booking(
+                session, staff_id=staff_id, booking_type="group_class"
+            )
+            group_class = GroupClass(status=SCHEDULED, room_booking=booking)
+            session.add(group_class)
+        else:
+            # Moving the class also moves it on each registered member’s schedule.
+            for member in group_class.members:
+                _check_member(session, member.member_id, start, end, ignore_id)
+
+        group_class.trainer_id = trainer_id
+        group_class.class_name = class_name
+        group_class.class_capacity = class_capacity
+        _set_slot(booking, room_id, start, end)
+        session.flush()
+        return group_class.class_id
+
+def register_for_class(*, member_id, class_id):
+    """ Register a member for a group class. """
+    with scheduling_transaction() as session:
+        # Load and validate the member and class, and check that the class is scheduled
+        member = _get_required(session, Member, member_id)
+        group_class = _get_required(session, GroupClass, class_id)
+        booking = group_class.room_booking
+        _require_scheduled(group_class, booking)
+
+        if group_class in member.group_classes:
+            raise SchedulingError("The member is already registered.")
+
+        # Count registrations while holding the same lock used for class edits.
+        count = session.scalar(
+            select(func.count())
+            .select_from(class_registration)
+            .where(class_registration.c.ClassID == class_id)
+        )
+        if count >= group_class.class_capacity:
+            raise SchedulingError("The class is full.")
+
+        _check_member(session, member_id, booking.start_time, booking.end_time)
+        member.group_classes.append(group_class)
+
+def cancel_private_session(*, member_id, session_id):
+    """ Cancel a private session. """
+    with scheduling_transaction() as session:
+        private_session = _get_required(session, PrivateSession, session_id)
+        if private_session.member_id != member_id:
+            raise SchedulingError("This session belongs to another member.")
+
+        # The model updates both the session and its booking.
+        private_session.cancel()
+
+def cancel_group_class(*, class_id):
+    """ Cancel a group class. """
+    with scheduling_transaction() as session:
+        group_class = _get_required(session, GroupClass, class_id)
+        # Saving both statuses together frees the slot for future bookings.
+        group_class.cancel()
