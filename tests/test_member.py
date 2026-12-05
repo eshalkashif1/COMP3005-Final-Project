@@ -47,7 +47,7 @@ class MemberOperationsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already in use"):
             update_profile(self.session, member_id, **(self.profile | {"email": "other@example.com"}))
         # Create goal for the first member
-        goal = {"goal_type": "Weight", "target_value": Decimal("70"), "status": "Active"}
+        goal = {"goal_type": "Weight", "target_value": Decimal("70"), "status": "active"}
         goal_id = save_fitness_goal(self.session, member_id, **goal)
         update = goal | {"goal_id": goal_id, "target_value": Decimal("72")}
         # Assert updating the previously created goal for the other member raises an error
