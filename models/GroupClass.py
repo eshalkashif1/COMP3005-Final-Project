@@ -49,7 +49,7 @@ class GroupClass(Base):
     # Class capacity must be greater than 0
     __table_args__ = (
         CheckConstraint(
-            "ClassCapacity > 0",
+            '"ClassCapacity" > 0',
             name="check_class_capacity_positive"
         ),
     )
