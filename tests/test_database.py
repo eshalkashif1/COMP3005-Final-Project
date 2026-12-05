@@ -1,5 +1,4 @@
 from contextlib import contextmanager
-from unittest.mock import patch
 from uuid import uuid4
 
 from sqlalchemy import text
@@ -15,8 +14,7 @@ def temporary_test_sessions():
             schema = f"test_{uuid4().hex}"
             connection.execute(text(f"CREATE SCHEMA {schema}"))
             connection.execute(text(f"SET LOCAL search_path TO {schema}"))
-            with patch.object(db, "engine", connection):
-                db.init_db()
+            db.init_db(connection)
 
             # Operation commits release savepoints inside the test transaction.
             sessions = sessionmaker(bind=connection, join_transaction_mode="create_savepoint")
