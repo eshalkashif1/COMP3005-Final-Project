@@ -87,3 +87,58 @@ def install_booking_exclusivity(connection: Connection) -> None:
         WHEN (OLD."BookingType" IS DISTINCT FROM NEW."BookingType")
         EXECUTE FUNCTION prevent_assigned_booking_type_change();
     """)
+
+def install_booking_status_consistency(connection: Connection) -> None:
+    """Require linked activities and room bookings to agree at commit."""
+
+    connection.exec_driver_sql("""
+        CREATE OR REPLACE FUNCTION check_booking_status_consistency()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $$
+        BEGIN
+            -- Read the current rows because either status may have changed
+            -- again since PostgreSQL queued this trigger.
+            IF EXISTS (
+                SELECT 1
+                FROM "RoomBooking" AS booking
+                JOIN "PrivateSession" AS activity
+                    ON activity."BookingID" = booking."BookingID"
+                WHERE booking."BookingID" = NEW."BookingID"
+                  AND activity."Status" IS DISTINCT FROM booking."Status"
+            ) OR EXISTS (
+                SELECT 1
+                FROM "RoomBooking" AS booking
+                JOIN "GroupClass" AS activity
+                    ON activity."BookingID" = booking."BookingID"
+                WHERE booking."BookingID" = NEW."BookingID"
+                  AND activity."Status" IS DISTINCT FROM booking."Status"
+            ) THEN
+                RAISE EXCEPTION USING
+                    ERRCODE = '23514',
+                    MESSAGE = 'Activity status must match room booking '
+                        || NEW."BookingID" || ' status.';
+            END IF;
+
+            RETURN NULL;
+        END;
+        $$;
+    """)
+
+    # Check same status for all three tables 
+    for table_name in ("PrivateSession", "GroupClass", "RoomBooking"):
+        # Drop any existing trigger to avoid duplicates when re-running the script.
+        connection.exec_driver_sql(f"""
+            DROP TRIGGER IF EXISTS booking_status_consistency
+            ON "{table_name}"
+        """)
+
+        # Create a trigger that checks the status consistency after each insert or update of the status or booking ID.
+        connection.exec_driver_sql(f"""
+            CREATE CONSTRAINT TRIGGER booking_status_consistency
+            AFTER INSERT OR UPDATE OF "Status", "BookingID"
+            ON "{table_name}"
+            DEFERRABLE INITIALLY DEFERRED
+            FOR EACH ROW
+            EXECUTE FUNCTION check_booking_status_consistency()
+        """)
