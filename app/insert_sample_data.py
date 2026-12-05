@@ -76,17 +76,17 @@ def insert_sample_data() -> bool:
             private_booking = RoomBooking(
                 staff=administrator, room=room,
                 start_time=morning, end_time=morning + timedelta(hours=1),
-                booking_type="PrivateSession", status="Confirmed",
+                booking_type="private_session", status="scheduled",
             )
             class_booking = RoomBooking(
                 staff=administrator, room=room,
                 start_time=afternoon, end_time=afternoon + timedelta(hours=1),
-                booking_type="GroupClass", status="Confirmed",
+                booking_type="group_class", status="scheduled",
             )
             group_class = GroupClass(
                 trainer=trainer, booking=class_booking,
                 class_name=class_names[index], class_capacity=index + 1,
-                status="Confirmed",
+                status="scheduled",
             )
             # Register one member per class so the first class is full.
             group_class.members.append(member)
@@ -97,12 +97,12 @@ def insert_sample_data() -> bool:
                 ),
                 PrivateSession(
                     member=member, trainer=trainer, room_booking=private_booking,
-                    status="Confirmed",
+                    status="scheduled",
                 ),
                 group_class,
                 FitnessGoal(
                     member=member, goal_type="Weight",
-                    target_value=Decimal("70.0") + index, status="Active",
+                    target_value=Decimal("70.0") + index, status="active",
                 ),
                 HealthMetric(
                     member=member, weight=Decimal("73.5") + index,
