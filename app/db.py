@@ -5,6 +5,8 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.booking_constraints import install_booking_exclusivity
+
 # Import model modules so their tables are registered with Base.
 from models import (
     AdministrativeStaff,
@@ -33,7 +35,11 @@ SessionLocal = sessionmaker(bind=engine)
 
 def init_db() -> None:
     # Create missing tables and preserve existing tables and data.
-    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        Base.metadata.create_all(connection)
+
+        # Install booking triggers
+        install_booking_exclusivity(connection)
 
 
 if __name__ == "__main__":
