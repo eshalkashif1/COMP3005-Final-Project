@@ -23,16 +23,19 @@ class SchedulingError(ValueError):
     """The requested change would violate a scheduling rule."""
 
 
+def lock_scheduling(session):
+    """Hold the shared scheduling lock until the transaction ends."""
+    session.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"),
+        {"key": SCHEDULING_LOCK_KEY},
+    )
+
+
 @contextmanager
 def scheduling_transaction():
     """Commit the scheduling change on success or roll it back on error."""
     with SessionLocal.begin() as session:
-        # Take the lock before reading any schedule rows. 
-        # PostgreSQL releases it automatically when transaction completes.
-        session.execute(
-            text("SELECT pg_advisory_xact_lock(:key)"),
-            {"key": SCHEDULING_LOCK_KEY},
-        )
+        lock_scheduling(session)
         # Callers check the schedule and save changes while the lock is held.
         yield session
 
