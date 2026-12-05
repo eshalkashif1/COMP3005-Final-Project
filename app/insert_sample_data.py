@@ -84,7 +84,7 @@ def insert_sample_data() -> bool:
                 booking_type="group_class", status="scheduled",
             )
             group_class = GroupClass(
-                trainer=trainer, booking=class_booking,
+                trainer=trainer, room_booking=class_booking,
                 class_name=class_names[index], class_capacity=index + 1,
                 status="scheduled",
             )
