@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ForeignKey, Integer, String
+from sqlalchemy import ForeignKey, Integer, String, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .Base import Base
@@ -35,6 +35,14 @@ class PrivateSession(Base):
 
     status: Mapped[str] = mapped_column(
         "Status", String(100), nullable=False
+    )
+
+    __table_args__ = (
+        # Ensure that the status is either 'scheduled' or 'cancelled'   
+        CheckConstraint(
+            '"Status" IN (\'scheduled\', \'cancelled\')',
+            name="check_private_session_status",
+        ),
     )
 
     # Each private session belongs to exactly one member

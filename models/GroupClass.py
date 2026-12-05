@@ -47,11 +47,17 @@ class GroupClass(Base):
         "Status", String(100), nullable=False
     )
 
-    # Class capacity must be greater than 0
     __table_args__ = (
+        # Class capacity must be greater than 0
         CheckConstraint(
             '"ClassCapacity" > 0',
             name="check_class_capacity_positive"
+        ),
+
+        # Ensure that the status is either 'scheduled' or 'cancelled'
+        CheckConstraint(
+            '"Status" IN (\'scheduled\', \'cancelled\')',
+            name="check_group_class_status",
         ),
     )
 

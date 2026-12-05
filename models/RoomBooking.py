@@ -64,6 +64,18 @@ class RoomBooking(Base):
             '"EndTime" > "StartTime"',
             name="check_booking_time"
         ),
+
+        # Ensure that the booking type is either 'private_session' or 'group_class'
+        CheckConstraint(
+            '"BookingType" IN (\'private_session\', \'group_class\')',
+            name="check_room_booking_type",
+        ),
+
+        # Ensure that the status is either 'scheduled' or 'cancelled'
+        CheckConstraint(
+            '"Status" IN (\'scheduled\', \'cancelled\')',
+            name="check_room_booking_status",
+        ),
     )
 
     # Define relationships to AdministrativeStaff (N:1)

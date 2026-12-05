@@ -1,14 +1,19 @@
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ForeignKey, Integer, Numeric, String
+from sqlalchemy import (
+    ForeignKey, 
+    Integer, 
+    Numeric, 
+    String,
+    CheckConstraint
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .Base import Base
 
 if TYPE_CHECKING:
     from .Member import Member
-
 
 class FitnessGoal(Base):
     # Specify table name
@@ -33,6 +38,14 @@ class FitnessGoal(Base):
 
     status: Mapped[str] = mapped_column(
         "Status", String(100), nullable=False
+    )
+
+    __table_args__ = (
+        # Ensure that the status is either 'active', 'completed', or 'cancelled'
+        CheckConstraint(
+            '"Status" IN (\'active\', \'completed\', \'cancelled\')',
+            name="check_fitness_goal_status",
+        ),
     )
 
     # Each fitness goal belongs to exactly one member
