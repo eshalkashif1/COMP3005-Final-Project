@@ -220,9 +220,14 @@ def private_sessions(member_id, *, scheduled_only=False):
         ]
 
 
-def scheduling_fields():
+def choose_trainer():
     print("\nTrainers")
     trainer_id, _ = choose_person(Trainer, Trainer.trainer_id, "Trainer")
+    return trainer_id
+
+
+def scheduling_fields():
+    trainer_id = choose_trainer()
     with SessionLocal() as session:
         rooms = session.scalars(select(Room).order_by(Room.room_name, Room.room_id))
         records = [(room.room_id, f"{room.room_name} (capacity {room.room_capacity})") for room in rooms]
@@ -243,7 +248,7 @@ def save_private_session(member_id, *, edit=False):
         )
 
     # Allow member to select a trainer for PT session
-    trainer_id, _ = choose_person(Trainer, Trainer.trainer_id, "Trainer")
+    trainer_id = choose_trainer()
 
     with SessionLocal() as session:
         # Show the available private session slots for this member and trainer, excluding the existing session if rescheduling
@@ -260,6 +265,7 @@ def save_private_session(member_id, *, edit=False):
         print("There are no open slots for this trainer that fit your schedule.")
         return
 
+    print("\nAvailable PT slots")
     booking_id, _ = choose_record(records, "Slot")
 
     if edit:
