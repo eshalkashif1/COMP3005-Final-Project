@@ -391,7 +391,6 @@ def admin_menu(staff_id, display_name):
 
 
 def main():
-    print("Demo mode: enter the email for your selected role. Identity is not verified.")
     try:
         menu("Health and Fitness Club", [
             ("Register as a new member", register),
