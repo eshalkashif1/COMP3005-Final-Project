@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from datetime import datetime
 
 from sqlalchemy import func, select, text
 
@@ -51,8 +52,9 @@ def _get_required(session, model, row_id):
 def _validate_interval(start, end):
     """ Raise a SchedulingError if the interval is invalid. """
     # The database columns store timestamps without a time zone.
-    if start.utcoffset() is not None or end.utcoffset() is not None:
-        raise SchedulingError("Use timestamp values for these models.")
+    for timestamp in (start, end):
+        if not isinstance(timestamp, datetime) or timestamp.utcoffset() is not None:
+            raise SchedulingError("Supply local start and end times.")
     if start >= end:
         raise SchedulingError("End time must be after start time.")
 
@@ -294,6 +296,9 @@ def register_for_class(*, member_id, class_id):
         group_class = _get_required(session, GroupClass, class_id)
         booking = group_class.room_booking
         _require_scheduled(group_class, booking)
+
+        if booking.start_time <= datetime.now():
+            raise SchedulingError("Registration closes when the class starts.")
 
         if group_class in member.group_classes:
             raise SchedulingError("The member is already registered.")

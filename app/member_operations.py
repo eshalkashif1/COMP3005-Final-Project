@@ -5,9 +5,19 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from models.ClassRegistration import class_registration
 from models.FitnessGoal import FitnessGoal
+from models.GroupClass import GroupClass
 from models.HealthMetric import HealthMetric
 from models.Member import Member
+from models.RoomBooking import RoomBooking
+
+from .scheduling import (
+    SCHEDULED,
+    cancel_private_session,
+    register_for_class,
+    save_private_session,
+)
 
 
 def _required_text(value: str, label: str) -> str:
@@ -153,3 +163,51 @@ def get_health_history(session: Session, member_id: int) -> list[HealthMetric]:
     return list(session.scalars(select(HealthMetric).where(
         HealthMetric.member_id == member_id
     ).order_by(HealthMetric.metric_date, HealthMetric.metric_id)))
+
+
+# M4 - Schedule a private session for a member with a trainer and return the new session ID
+def book_private_session(
+    *, member_id: int, trainer_id: int, room_id: int, staff_id: int,
+    start: datetime, end: datetime,
+) -> int:
+    return save_private_session(
+        member_id=member_id, trainer_id=trainer_id, room_id=room_id,
+        staff_id=staff_id, start=start, end=end,
+    )
+
+
+def reschedule_private_session(
+    *, member_id: int, session_id: int, trainer_id: int, room_id: int,
+    start: datetime, end: datetime,
+) -> int:
+    return save_private_session(
+        member_id=member_id, session_id=session_id, trainer_id=trainer_id,
+        room_id=room_id, start=start, end=end,
+    )
+
+
+# M5 - Show upcoming classes with open seats that this member hasn't joined
+# register_for_class checks capacity and conflicts again under the scheduling lock.
+def list_available_classes(session: Session, member_id: int) -> list[GroupClass]:
+    _member(session, member_id)
+    registration_count = (
+        select(func.count())
+        .select_from(class_registration)
+        .where(class_registration.c.ClassID == GroupClass.class_id)
+        .correlate(GroupClass)
+        .scalar_subquery()
+    )
+    query = (
+        select(GroupClass)
+        .join(GroupClass.room_booking)
+        .options(selectinload(GroupClass.room_booking))
+        .where(
+            GroupClass.status == SCHEDULED,
+            RoomBooking.status == SCHEDULED,
+            RoomBooking.start_time > datetime.now(),
+            registration_count < GroupClass.class_capacity,
+            ~GroupClass.members.any(Member.member_id == member_id),
+        )
+        .order_by(RoomBooking.start_time, GroupClass.class_id)
+    )
+    return list(session.scalars(query))
