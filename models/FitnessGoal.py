@@ -32,8 +32,8 @@ class FitnessGoal(Base):
         "GoalType", String(100), nullable=False
     )
 
-    target_value: Mapped[Decimal] = mapped_column(
-        "TargetValue", Numeric, nullable=False
+    target_value: Mapped[str] = mapped_column(
+        "TargetValue", String(100), nullable=False
     )
 
     status: Mapped[str] = mapped_column(
