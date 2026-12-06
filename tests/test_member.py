@@ -116,42 +116,89 @@ class MemberSchedulingTest(unittest.TestCase):
                              end_time=self.start + timedelta(hours=4))
 
     def test_book_reschedule_and_cancel(self):
-        slot = dict(trainer_id=self.trainer_id, room_id=self.room_id,
-                    start=self.start, end=self.end)
-        session_id = book_private_session(
-            member_id=self.member_id, staff_id=self.staff_id, **slot
-        )
-        with self.sessions() as session:
-            booking_id = session.get(PrivateSession, session_id).booking_id
-        # Assert that booking a private session with overlapping times raises an error
-        with self.assertRaisesRegex(scheduling.SchedulingError, "overlapping"):
-            book_private_session(member_id=self.other_id, staff_id=self.staff_id, **slot)
-        # Assert that booking a private session with a start time before the availability raises an error
-        with self.assertRaisesRegex(scheduling.SchedulingError, "unavailable"):
-            book_private_session(member_id=self.other_id, staff_id=self.staff_id, **(
-                slot | {"start": self.start - timedelta(hours=1)}
-            ))
-        # Assert that rescheduling a private session for another member raises an error
-        with self.assertRaisesRegex(scheduling.SchedulingError, "another member"):
-            reschedule_private_session(member_id=self.other_id, session_id=session_id, **slot)
+        slot_fields = dict(staff_id=self.staff_id, room_id=self.room_id)
 
+        first_slot_id = scheduling.create_private_session_slot(
+            **slot_fields, start=self.start, end=self.end,
+        )
         new_end = self.end + timedelta(hours=1)
-        reschedule_private_session(member_id=self.member_id, session_id=session_id, **(
-            slot | {"start": self.end, "end": new_end}
-        ))
-        # Assert rescheduling works and that the room booking was updated
+        second_slot_id = scheduling.create_private_session_slot(
+            **slot_fields, start=self.end, end=new_end,
+        )
+        unavailable_slot_id = scheduling.create_private_session_slot(
+            **slot_fields,
+            start=self.start - timedelta(hours=1),
+            end=self.start,
+        )
+
+        # Only the slots fully covered by the trainer's availability are listed.
+        with self.sessions() as session:
+            slots = scheduling.list_private_session_slots(
+                session, member_id=self.member_id, trainer_id=self.trainer_id,
+            )
+            self.assertEqual(
+                [slot.booking_id for slot in slots],
+                [first_slot_id, second_slot_id],
+            )
+
+        session_id = book_private_session(
+            member_id=self.member_id,
+            trainer_id=self.trainer_id,
+            booking_id=first_slot_id,
+        )
+
+        # A claimed slot does not appear for other members
         with self.sessions() as session:
             appointment = session.get(PrivateSession, session_id)
-            self.assertEqual(appointment.booking_id, booking_id)
+            self.assertEqual(appointment.booking_id, first_slot_id)
+            slots = scheduling.list_private_session_slots(
+                session, member_id=self.other_id, trainer_id=self.trainer_id,
+            )
+            self.assertEqual([slot.booking_id for slot in slots], [second_slot_id])
+
+        # Attempting to book a claimed slot raises an error
+        with self.assertRaisesRegex(scheduling.SchedulingError, "no longer open"):
+            book_private_session(
+                member_id=self.other_id,
+                trainer_id=self.trainer_id,
+                booking_id=first_slot_id,
+            )
+        with self.assertRaisesRegex(scheduling.SchedulingError, "unavailable"):
+            book_private_session(
+                member_id=self.other_id,
+                trainer_id=self.trainer_id,
+                booking_id=unavailable_slot_id,
+            )
+        with self.assertRaisesRegex(scheduling.SchedulingError, "another member"):
+            reschedule_private_session(
+                member_id=self.other_id,
+                session_id=session_id,
+                trainer_id=self.trainer_id,
+                booking_id=second_slot_id,
+            )
+
+        # Assert that rescheduling the session to a new slot keeps the same session ID
+        moved_session_id = reschedule_private_session(
+            member_id=self.member_id,
+            session_id=session_id,
+            trainer_id=self.trainer_id,
+            booking_id=second_slot_id,
+        )
+        self.assertEqual(moved_session_id, session_id)
+        with self.sessions() as session:
+            appointment = session.get(PrivateSession, session_id)
+            old_booking = session.get(RoomBooking, first_slot_id)
+            self.assertEqual(appointment.booking_id, second_slot_id)
             self.assertEqual(appointment.room_booking.end_time, new_end)
-            self.assertEqual(session.scalar(select(func.count()).select_from(RoomBooking)), 1)
+            self.assertEqual(old_booking.status, scheduling.CANCELLED)
+
+        # Assert that cancelling the session updates its status and the linked booking's status
         cancel_private_session(member_id=self.member_id, session_id=session_id)
         with self.sessions() as session:
             appointment = session.get(PrivateSession, session_id)
-            # Assert that cancelling a private session updates both the session and its room booking to cancelled
             self.assertEqual(appointment.status, scheduling.CANCELLED)
             self.assertEqual(appointment.room_booking.status, scheduling.CANCELLED)
-
+            
     def test_list_and_register_for_class(self):
         class_id = scheduling.save_group_class(
             trainer_id=self.trainer_id, room_id=self.room_id, staff_id=self.staff_id,

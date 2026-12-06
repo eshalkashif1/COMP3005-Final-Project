@@ -59,43 +59,48 @@ class StaffOperationsTest(unittest.TestCase):
         )
 
     def test_room_booking(self):
-        # Test administrative staff's room booking operations
         private_fields = dict(
-            staff_id=self.staff_id, member_id=self.member_id, trainer_id=self.other_trainer_id,
-            room_id=self.room_id, start=self.start, end=self.end,
+            staff_id=self.staff_id,
+            room_id=self.room_id,
+            start=self.start,
+            end=self.end,
         )
-        session_id = scheduling.save_private_session(**private_fields)
-        class_fields = self.class_fields()
+        slot_id = scheduling.create_private_session_slot(**private_fields)
 
-        # Assert that the private session and class cannot overlap in the same room.
+        # Assert that two bookings for the same room and time are rejected
         with self.assertRaisesRegex(scheduling.SchedulingError, "room already has"):
-            scheduling.save_group_class(**class_fields)
+            scheduling.save_group_class(**self.class_fields())
 
-        # A class can start as soon as the private session ends.
+        # Back-to-back reservations for the same room are allowed.
+        class_fields = self.class_fields()
         class_fields.update(start=self.end, end=self.later)
         class_id = scheduling.save_group_class(**class_fields)
-        # Assert that overlapping bookings are rejected.
+
+        # Assert that a private session cannot be scheduled in a room that is already booked for a class
         private_fields.update(start=self.end, end=self.later)
         with self.assertRaisesRegex(scheduling.SchedulingError, "room already has"):
-            scheduling.save_private_session(**private_fields)
-
+            scheduling.create_private_session_slot(**private_fields)
         with self.sessions() as session:
-            private_session = session.get(PrivateSession, session_id)
+            # Checks the changes
+            private_slot = session.get(RoomBooking, slot_id)
             group_class = session.get(GroupClass, class_id)
-            # Assert that the two bookings have distinct IDs and the expected attributes.
-            self.assertNotEqual(private_session.booking_id, group_class.booking_id)
-            for activity, booking_type, start, end in (
-                (private_session, "private_session", self.start, self.end),
-                (group_class, "group_class", self.end, self.later),
+            self.assertIsNone(private_slot.private_session)
+            self.assertNotEqual(private_slot.booking_id, group_class.booking_id)
+
+            for booking, booking_type, expected_times in (
+                (private_slot, "private_session", (self.start, self.end)),
+                (group_class.room_booking, "group_class", (self.end, self.later)),
             ):
-                booking = activity.room_booking
                 self.assertEqual(booking.staff_id, self.staff_id)
                 self.assertEqual(booking.room_id, self.room_id)
                 self.assertEqual(booking.booking_type, booking_type)
-                self.assertEqual(booking.status, "scheduled")
-                self.assertEqual((booking.start_time, booking.end_time), (start, end))
-            # Rejected attempts should leave no extra booking rows.
-            self.assertEqual(session.scalar(select(func.count()).select_from(RoomBooking)), 2)
+                self.assertEqual(booking.status, scheduling.SCHEDULED)
+                self.assertEqual((booking.start_time, booking.end_time), expected_times)
+            # Failed attempts leave no extra room reservations.
+            self.assertEqual(
+                session.scalar(select(func.count()).select_from(RoomBooking)),
+                2,
+            )
 
     def test_class_management(self):
         # Test administrative staff's group class management operations

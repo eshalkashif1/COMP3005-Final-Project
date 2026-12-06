@@ -221,15 +221,43 @@ def scheduling_fields():
 
 
 def save_private_session(member_id, *, edit=False):
+    session_id = None
     if edit:
-        session_id, _ = choose_record(private_sessions(member_id, scheduled_only=True), "Session")
+        # Allow member to select a previously scheduled session to reschedule
+        session_id, _ = choose_record(
+            private_sessions(member_id, scheduled_only=True), "Session"
+        )
+
+    # Allow member to select a trainer for PT session
+    trainer_id, _ = choose_person(Trainer, Trainer.trainer_id, "Trainer")
+
+    with SessionLocal() as session:
+        # Show the available private session slots for this member and trainer, excluding the existing session if rescheduling
+        slots = scheduling.list_private_session_slots(
+            session, member_id=member_id, trainer_id=trainer_id,
+            session_id=session_id,
+        )
+        records = [
+            (slot.booking_id, booking_description(slot))
+            for slot in slots
+        ]
+
+    if not records:
+        print("There are no open slots for this trainer that fit your schedule.")
+        return
+
+    booking_id, _ = choose_record(records, "Slot")
+
+    if edit:
         session_id = member.reschedule_private_session(
-            member_id=member_id, session_id=session_id, **scheduling_fields()
+            member_id=member_id, session_id=session_id,
+            trainer_id=trainer_id, booking_id=booking_id,
         )
     else:
-        fields = scheduling_fields()
-        staff_id, _ = choose_person(AdministrativeStaff, AdministrativeStaff.staff_id, "Booking staff")
-        session_id = member.book_private_session(member_id=member_id, staff_id=staff_id, **fields)
+        session_id = member.book_private_session(
+            member_id=member_id, trainer_id=trainer_id, booking_id=booking_id,
+        )
+
     print(f"Private session {session_id} saved.")
 
 
@@ -377,10 +405,27 @@ def cancel_group_class():
     scheduling.cancel_group_class(class_id=class_id)
     print("Group class cancelled.")
 
+def open_private_session_slot(staff_id):
+    with SessionLocal() as session:
+        rooms = session.scalars(
+            select(Room).order_by(Room.room_name, Room.room_id)
+        )
+        records = [(room.room_id, room.room_name) for room in rooms]
+
+    room_id, _ = choose_record(records, "Room")
+    booking_id = scheduling.create_private_session_slot(
+        staff_id=staff_id,
+        room_id=room_id,
+        start=timestamp("Start"),
+        end=timestamp("End"),
+    )
+    print(f"Private-session slot {booking_id} opened.")
 
 def admin_menu(staff_id, display_name):
     menu(f"Admin menu | {display_name}", [
-        ("Manage room bookings", lambda: print("Standalone room booking is pending.")),
+        ("Manage room bookings", lambda: menu("Manage room bookings", [
+            ("Open a private-session slot", lambda: open_private_session_slot(staff_id)),
+        ])),
         ("Manage group classes", lambda: menu("Manage group classes", [
             ("View classes", lambda: show_records(group_classes())),
             ("Create a class", lambda: save_group_class(staff_id)),
