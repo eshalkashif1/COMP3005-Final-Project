@@ -24,6 +24,10 @@ from .db import SessionLocal
 class BackToMenu(Exception):
     """Return from a record selection to the current menu."""
 
+# Print a menu of options, prompt for a choice, and call the corresponding function
+def prompt(message):
+    return input(f"\n{message}")
+
 
 def menu(title, options, back="Back"):
     while True:
@@ -32,7 +36,7 @@ def menu(title, options, back="Back"):
             print(f"{number}. {label}")
         print(f"0. {back}")
 
-        choice = input("Choice: ").strip()
+        choice = prompt("Choice: ").strip()
         if choice == "0":
             return
         actions = {str(number): action for number, (_, action) in enumerate(options, 1)}
@@ -68,7 +72,7 @@ def choose_record(records, label):
     show_records(records)
     if not records:
         raise BackToMenu()
-    choice = input(f"{label} ID (0 to go back): ").strip()
+    choice = prompt(f"{label} ID (0 to go back): ").strip()
     if choice == "0":
         raise BackToMenu()
     choices = dict(records)
@@ -85,7 +89,7 @@ def choose_person(model, id_column, label):
 
 
 def find_account_by_email(model, id_column, label):
-    email = input(f"{label} email (blank to go back): ").strip().lower()
+    email = prompt(f"{label} email (blank to go back): ").strip().lower()
     if not email:
         raise BackToMenu()
     with SessionLocal() as session:
@@ -99,15 +103,23 @@ def find_account_by_email(model, id_column, label):
 
 
 def timestamp(label):
-    return datetime.strptime(input(f"{label} (YYYY-MM-DD HH:MM): ").strip(), "%Y-%m-%d %H:%M")
+    return datetime.strptime(prompt(f"{label} (YYYY-MM-DD HH:MM): ").strip(), "%Y-%m-%d %H:%M")
 
 
 def profile_fields():
+    print("\nEnter 0 at any prompt to go back.")
+
+    def profile_prompt(message):
+        value = prompt(message).strip()
+        if value == "0":
+            raise BackToMenu()
+        return value
+
     return {
-        "first_name": input("First name: "),
-        "last_name": input("Last name: "),
-        "email": input("Email: "),
-        "birth_date": date.fromisoformat(input("Birth date (YYYY-MM-DD): ").strip()),
+        "first_name": profile_prompt("First name: "),
+        "last_name": profile_prompt("Last name: "),
+        "email": profile_prompt("Email: "),
+        "birth_date": date.fromisoformat(profile_prompt("Birth date (YYYY-MM-DD): ")),
     }
 
 
@@ -145,9 +157,9 @@ def save_goal(member_id, *, edit=False):
             records = [(goal.goal_id, goal_description(goal)) for goal in goals]
         goal_id, _ = choose_record(records, "Goal")
 
-    goal_type = input("Goal type: ")
-    target = Decimal(input("Target value: ").strip())
-    status = input("Status (active, completed, cancelled): ").strip().lower()
+    goal_type = prompt("Goal type: ")
+    target = Decimal(prompt("Target value: ").strip())
+    status = prompt("Status (active, completed, cancelled): ").strip().lower()
     if status not in {"active", "completed", "cancelled"}:
         raise ValueError("Choose active, completed, or cancelled.")
     with SessionLocal.begin() as session:
@@ -159,9 +171,9 @@ def save_goal(member_id, *, edit=False):
 
 
 def record_reading(member_id):
-    weight = Decimal(input("Weight (kg): ").strip())
-    height = Decimal(input("Height (cm): ").strip())
-    heart_rate = int(input("Heart rate (bpm): ").strip())
+    weight = Decimal(prompt("Weight (kg): ").strip())
+    height = Decimal(prompt("Height (cm): ").strip())
+    heart_rate = int(prompt("Heart rate (bpm): ").strip())
     measured_at = timestamp("Measurement time")
     with SessionLocal.begin() as session:
         member.record_health_metric(
@@ -209,10 +221,12 @@ def private_sessions(member_id, *, scheduled_only=False):
 
 
 def scheduling_fields():
+    print("\nTrainers")
     trainer_id, _ = choose_person(Trainer, Trainer.trainer_id, "Trainer")
     with SessionLocal() as session:
         rooms = session.scalars(select(Room).order_by(Room.room_name, Room.room_id))
         records = [(room.room_id, f"{room.room_name} (capacity {room.room_capacity})") for room in rooms]
+    print("\nRooms")
     room_id, _ = choose_record(records, "Room")
     return {
         "trainer_id": trainer_id, "room_id": room_id,
@@ -337,7 +351,7 @@ def show_schedule(trainer_id):
 
 
 def find_assigned_member(trainer_id):
-    search = input("Member name: ")
+    search = prompt("Member name: ")
     with SessionLocal() as session:
         matches = trainer.lookup_members(session, trainer_id, search)
     if not matches:
@@ -389,10 +403,10 @@ def save_group_class(staff_id, *, edit=False):
     class_id = None
     if edit:
         class_id, _ = choose_record(group_classes(scheduled_only=True), "Class")
-    class_name = input("Class name: ").strip()
+    class_name = prompt("Class name: ").strip()
     if not class_name or len(class_name) > 100:
         raise ValueError("Class name must contain 1 to 100 characters.")
-    capacity = int(input("Class capacity: ").strip())
+    capacity = int(prompt("Class capacity: ").strip())
     class_id = scheduling.save_group_class(
         staff_id=staff_id, class_id=class_id, class_name=class_name,
         class_capacity=capacity, **scheduling_fields()
