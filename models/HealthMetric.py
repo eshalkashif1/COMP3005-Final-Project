@@ -2,7 +2,14 @@ from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, Numeric
+from sqlalchemy import (
+    CheckConstraint, 
+    DateTime, 
+    ForeignKey, 
+    Integer, 
+    Numeric,
+    Index
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .Base import Base
@@ -45,6 +52,7 @@ class HealthMetric(Base):
         CheckConstraint('"Weight" > 0', name="check_health_metric_weight_positive"),
         CheckConstraint('"Height" > 0', name="check_health_metric_height_positive"),
         CheckConstraint('"HeartRate" > 0', name="check_health_metric_heart_rate_positive"),
+        Index("ix_health_metric_member_date_id", "MemberID", "MetricDate", "MetricID"),
     )
 
     # Each health metric entry belongs to exactly one member.
