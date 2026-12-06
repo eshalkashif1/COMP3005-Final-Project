@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from models.AdministrativeStaff import AdministrativeStaff
@@ -82,6 +82,20 @@ def choose_person(model, id_column, label):
         people = session.scalars(select(model).order_by(model.last_name, model.first_name, id_column))
         records = [(getattr(person, id_column.key), name(person)) for person in people]
     return choose_record(records, label)
+
+
+def find_account_by_email(model, id_column, label):
+    email = input(f"{label} email (blank to go back): ").strip().lower()
+    if not email:
+        raise BackToMenu()
+    with SessionLocal() as session:
+        accounts = session.scalars(
+            select(model).where(func.lower(model.email) == email).limit(2)
+        ).all()
+        if len(accounts) != 1:
+            raise LookupError("Could not find a unique account for that email in this role.")
+        account = accounts[0]
+        return getattr(account, id_column.key), name(account)
 
 
 def timestamp(label):
@@ -377,18 +391,18 @@ def admin_menu(staff_id, display_name):
 
 
 def main():
-    print("Demo mode: select an account to act as that user.")
+    print("Demo mode: enter the email for your selected role. Identity is not verified.")
     try:
         menu("Health and Fitness Club", [
             ("Register as a new member", register),
             ("Continue as a member", lambda: member_menu(
-                *choose_person(Member, Member.member_id, "Member")
+                *find_account_by_email(Member, Member.member_id, "Member")
             )),
             ("Continue as a trainer", lambda: trainer_menu(
-                *choose_person(Trainer, Trainer.trainer_id, "Trainer")
+                *find_account_by_email(Trainer, Trainer.trainer_id, "Trainer")
             )),
             ("Continue as an admin", lambda: admin_menu(
-                *choose_person(AdministrativeStaff, AdministrativeStaff.staff_id, "Staff")
+                *find_account_by_email(AdministrativeStaff, AdministrativeStaff.staff_id, "Staff")
             )),
         ], back="Exit")
     except (EOFError, KeyboardInterrupt):
