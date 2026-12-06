@@ -24,13 +24,15 @@ class SchedulingError(ValueError):
     """The requested change would violate a scheduling rule."""
 
 
+# ------------------------------------------------
+# Lock management
+# ------------------------------------------------
 def lock_scheduling(session):
     """Hold the shared scheduling lock until the transaction ends."""
     session.execute(
         text("SELECT pg_advisory_xact_lock(:key)"),
         {"key": SCHEDULING_LOCK_KEY},
     )
-
 
 @contextmanager
 def scheduling_transaction():
@@ -40,6 +42,9 @@ def scheduling_transaction():
         # Callers check the schedule and save changes while the lock is held.
         yield session
 
+# ------------------------------------------------
+# Helper functions for scheduling operations
+# ------------------------------------------------
 
 def _get_required(session, model, row_id):
     """ Get a row by primary key or raise a SchedulingError if it does not exist. """
@@ -173,62 +178,119 @@ def _set_slot(booking, room_id, start, end):
     booking.start_time = start
     booking.end_time = end
 
+def _open_private_slots():
+    """ Return future scheduled private-session room bookings with no linked session."""
+    return select(RoomBooking).where(
+        RoomBooking.booking_type == "private_session",
+        RoomBooking.status == SCHEDULED,
+        RoomBooking.start_time > datetime.now(),
+        ~RoomBooking.private_session.has(),
+    )
 
-def save_private_session(
-    *,
-    member_id,
-    trainer_id,
-    room_id,
-    start,
-    end,
-    staff_id=None,
-    session_id=None,
-):
-    """ Create or update a private session and its room booking. """
+def _existing_private_session(session, member_id, session_id):
+    """ Return the member's scheduled session when a session ID is supplied."""
+    if session_id is None:
+        return None
+
+    private_session = _get_required(session, PrivateSession, session_id)
+    if private_session.member_id != member_id:
+        raise SchedulingError("This session belongs to another member.")
+
+    _require_scheduled(private_session, private_session.room_booking)
+    return private_session
+
+
+def _check_private_slot(session, booking, member_id, trainer_id, ignore_booking_id):
+    """ Raise a SchedulingError if the slot is not available for the member and trainer. """
+    _check_trainer(
+        session, trainer_id, booking.start_time, booking.end_time,
+        ignore_booking_id,
+    )
+    _check_member(
+        session, member_id, booking.start_time, booking.end_time,
+        ignore_booking_id,
+    )
+
+# ------------------------------------------------
+# API functions for scheduling operations
+# ------------------------------------------------
+
+def list_private_session_slots(session, *, member_id, trainer_id, session_id=None):
+    """ Return the available room bookings for a member and trainer. """
+    # Used by members to see which private sessions slots are available for booking with a given trainer.
+    _get_required(session, Member, member_id)
+    _get_required(session, Trainer, trainer_id)
+    private_session = _existing_private_session(session, member_id, session_id)
+    ignore_booking_id = private_session.booking_id if private_session else None
+
+    query = _open_private_slots().order_by(
+        RoomBooking.start_time, RoomBooking.booking_id
+    )
+
+    available_slots = []
+    for booking in session.scalars(query):
+        try:
+            _check_private_slot(
+                session, booking, member_id, trainer_id, ignore_booking_id
+            )
+        except SchedulingError:
+            continue
+        available_slots.append(booking)
+
+    return available_slots
+
+def create_private_session_slot(*, staff_id, room_id, start, end):
+    """ Create a room booking for a private session without assigning a member or trainer."""
+    # Used by administrative staff to create private session slots for members to book
     _validate_interval(start, end)
 
     with scheduling_transaction() as session:
-        # Check that the member, trainer, and room exist 
+        if start <= datetime.now():
+            raise SchedulingError("The slot must start in the future.")
+
+        _get_required(session, Room, room_id)
+        _check_room(session, room_id, start, end, ignore_booking_id=None)
+
+        booking = _new_booking(
+            session, staff_id=staff_id, booking_type="private_session"
+        )
+        _set_slot(booking, room_id, start, end)
+        session.add(booking)
+        session.flush()
+        return booking.booking_id
+
+def save_private_session(*, member_id, trainer_id, booking_id, session_id=None):
+    """ Create or update a private session for a member and trainer. """
+    # Used by members to book or reschedule a private session with a given trainer
+    with scheduling_transaction() as session:
         _get_required(session, Member, member_id)
         _get_required(session, Trainer, trainer_id)
-        _get_required(session, Room, room_id)
+        private_session = _existing_private_session(session, member_id, session_id)
 
-        # An existing session keeps its booking ID when rescheduled.
-        if session_id is None:
-            private_session = None
-            booking = None
-        else:
-            # Load and validate the existing session and its booking
-            private_session = _get_required(session, PrivateSession, session_id)
-            if private_session.member_id != member_id:
-                raise SchedulingError("This session belongs to another member.")
-            booking = private_session.room_booking
-            _require_scheduled(private_session, booking)
+        booking = session.scalar(
+            _open_private_slots().where(RoomBooking.booking_id == booking_id)
+        )
+        if booking is None:
+            raise SchedulingError("This slot is no longer open. Choose another slot.")
 
-        # Ignore the old booking when checking for overlaps with the new interval (for reschedule).
-        ignore_id = booking.booking_id if booking is not None else None
-
-        # Check that the trainer, member, and room are available for the new interval
-        _check_trainer(session, trainer_id, start, end, ignore_id)
-        _check_member(session, member_id, start, end, ignore_id)
-        _check_room(session, room_id, start, end, ignore_id)
+        ignore_booking_id = private_session.booking_id if private_session else None
+        _check_private_slot(
+            session, booking, member_id, trainer_id, ignore_booking_id
+        )
 
         if private_session is None:
-            booking = _new_booking(
-                session, staff_id=staff_id, booking_type="private_session"
-            )
             private_session = PrivateSession(
                 member_id=member_id,
                 status=SCHEDULED,
-                room_booking=booking,
             )
             session.add(private_session)
+        else:
+            private_session.room_booking.status = CANCELLED
 
         private_session.trainer_id = trainer_id
-        _set_slot(booking, room_id, start, end)
+        private_session.room_booking = booking
         session.flush()
         return private_session.session_id
-
 
 def save_group_class(
     *,
@@ -242,6 +304,7 @@ def save_group_class(
     class_id=None,
 ):
     """ Create or update a group class and its room booking. """
+    # Used by administrative staff to schedule or reschedule a group class with a given trainer and room.
     _validate_interval(start, end)
 
     with scheduling_transaction() as session:
