@@ -221,10 +221,12 @@ def private_sessions(member_id, *, scheduled_only=False):
 
 
 def scheduling_fields():
+    print("\nTrainers")
     trainer_id, _ = choose_person(Trainer, Trainer.trainer_id, "Trainer")
     with SessionLocal() as session:
         rooms = session.scalars(select(Room).order_by(Room.room_name, Room.room_id))
         records = [(room.room_id, f"{room.room_name} (capacity {room.room_capacity})") for room in rooms]
+    print("\nRooms")
     room_id, _ = choose_record(records, "Room")
     return {
         "trainer_id": trainer_id, "room_id": room_id,
