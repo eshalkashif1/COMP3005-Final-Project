@@ -167,22 +167,19 @@ def get_health_history(session: Session, member_id: int) -> list[HealthMetric]:
 
 # M4 - Schedule a private session for a member with a trainer and return the new session ID
 def book_private_session(
-    *, member_id: int, trainer_id: int, room_id: int, staff_id: int,
-    start: datetime, end: datetime,
+    *, member_id: int, trainer_id: int, booking_id: int,
 ) -> int:
     return save_private_session(
-        member_id=member_id, trainer_id=trainer_id, room_id=room_id,
-        staff_id=staff_id, start=start, end=end,
+        member_id=member_id, trainer_id=trainer_id, booking_id=booking_id,
     )
 
 
 def reschedule_private_session(
-    *, member_id: int, session_id: int, trainer_id: int, room_id: int,
-    start: datetime, end: datetime,
+    *, member_id: int, session_id: int, trainer_id: int, booking_id: int,
 ) -> int:
     return save_private_session(
-        member_id=member_id, session_id=session_id, trainer_id=trainer_id,
-        room_id=room_id, start=start, end=end,
+        member_id=member_id, session_id=session_id,
+        trainer_id=trainer_id, booking_id=booking_id,
     )
 
 
