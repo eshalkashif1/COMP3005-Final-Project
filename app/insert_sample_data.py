@@ -20,9 +20,9 @@ from .db import SessionLocal
 
 
 def insert_sample_data() -> bool:
-    member_names = (("Avery", "Chen"), ("Morgan", "Patel"), ("Riley", "Brooks"))
+    member_names = (("Avery", "Chen"), ("Shiven", "Patel"), ("Riley", "Brooks"))
     trainer_names = (("Jordan", "Reyes"), ("Casey", "Nguyen"), ("Taylor", "Bennett"))
-    staff_names = (("Quinn", "Singh"), ("Robin", "Rivera"), ("Jamie", "Foster"))
+    staff_names = (("Quinn", "Ling"), ("Robin", "Rivera"), ("Jamie", "Foster"))
     member_emails = [f"{first}.{last}@example.com".lower() for first, last in member_names]
 
     # Verify the model relationships before attempting any inserts.
