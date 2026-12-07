@@ -102,7 +102,7 @@ def insert_sample_data() -> bool:
                 group_class,
                 FitnessGoal(
                     member=member, goal_type="Weight",
-                    target_value=Decimal("70.0") + index, status="active",
+                    target_value=f"{70 + index} kg", status="active",
                 ),
                 HealthMetric(
                     member=member, weight=Decimal("73.5") + index,

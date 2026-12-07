@@ -158,7 +158,7 @@ def save_goal(member_id, *, edit=False):
         goal_id, _ = choose_record(records, "Goal")
 
     goal_type = prompt("Goal type: ")
-    target = Decimal(prompt("Target value: ").strip())
+    target = prompt("Target value (units optional): ")
     status = prompt("Status (active, completed, cancelled): ").strip().lower()
     if status not in {"active", "completed", "cancelled"}:
         raise ValueError("Choose active, completed, or cancelled.")

@@ -116,11 +116,11 @@ def update_profile(
 
 
 def save_fitness_goal(
-    session: Session, member_id: int, *, goal_type: str, target_value: Decimal,
+    session: Session, member_id: int, *, goal_type: str, target_value: str,
     status: str, goal_id: int | None = None
 ) -> int:
     goal_type = _required_text(goal_type, "Goal type")
-    target_value = _positive_decimal(target_value, "Target value")
+    target_value = _required_text(target_value, "Target value")
     status = _required_text(status, "Status")
     member = _member(session, member_id)
     if goal_id is None:

@@ -107,15 +107,15 @@ class TrainerOperationsTest(unittest.TestCase):
     def test_lookup_members(self):
         member = self.add_schedule()
         self.session.add_all([
-            FitnessGoal(member=member, goal_type="Weight", target_value=70, status="active"),
-            FitnessGoal(member=member, goal_type="Weight", target_value=75, status="completed"),
+            FitnessGoal(member=member, goal_type="Weight", target_value="70 kg", status="active"),
+            FitnessGoal(member=member, goal_type="Weight", target_value="75 kg", status="completed"),
             HealthMetric(member=member, weight=73, height=170, heart_rate=70, metric_date=self.start),
             HealthMetric(member=member, weight=72, height=170, heart_rate=69, metric_date=self.end),
         ])
         results = lookup_members(self.session, self.trainer.trainer_id, "rEeD")
         self.assertEqual([result["first_name"] for result in results], ["Jo", "Sam"])
         self.assertEqual(results[1]["weight"], 72)
-        self.assertEqual([goal.target_value for goal in results[1]["active_goals"]], [70])
+        self.assertEqual([goal.target_value for goal in results[1]["active_goals"]], ["70 kg"])
         self.assertEqual(lookup_members(self.session, self.other.trainer_id, "Reed"), [])
         with self.assertRaises(ValueError):
             lookup_members(self.session, self.trainer.trainer_id, " ")

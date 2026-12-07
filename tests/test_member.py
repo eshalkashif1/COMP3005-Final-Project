@@ -63,16 +63,16 @@ class MemberOperationsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already in use"):
             update_profile(self.session, member_id, **(self.profile | {"email": "other@example.com"}))
         # Create goal for the first member
-        goal = {"goal_type": "Weight", "target_value": Decimal("70"), "status": "active"}
+        goal = {"goal_type": "Weight", "target_value": "70 kg", "status": "active"}
         goal_id = save_fitness_goal(self.session, member_id, **goal)
-        update = goal | {"goal_id": goal_id, "target_value": Decimal("72")}
+        update = goal | {"goal_id": goal_id, "target_value": "72 kg"}
         # Assert updating the previously created goal for the other member raises an error
         with self.assertRaises(LookupError):
             save_fitness_goal(self.session, other_id, **update)
         save_fitness_goal(self.session, member_id, **update)
         goals = get_profile(self.session, member_id).fitness_goals
         # Assert the goal was updated
-        self.assertEqual([(g.goal_id, g.target_value) for g in goals], [(goal_id, Decimal("72"))])
+        self.assertEqual([(g.goal_id, g.target_value) for g in goals], [(goal_id, "72 kg")])
 
     def test_health_history(self):
         member_id = register_member(self.session, **self.profile)
