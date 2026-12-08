@@ -2,6 +2,8 @@
 
 A Python command-line application backed by PostgreSQL and SQLAlchemy. Members manage fitness records and book activities, trainers manage their availability and view their schedules, and administrative staff manage room bookings and group classes.
 
+Demo Link: https://vimeo.com/1253462578?share=copy&fl=sv&fe=ci
+
 ## Setup
 
 Use Python 3.11 or later and PostgreSQL 14 or later.
